@@ -73,18 +73,39 @@
     ["2026-03-19","5:48 AM","6:11 PM"]
   ];
 
+  const TZ = "America/New_York";
   const map = new Map(schedule.map(([d,f,i]) => [d,{fajr:f, iftar:i}]));
+  const keys = schedule.map(x => x[0]);
+  const firstKey = keys[0];
+  const lastKey  = keys[keys.length-1];
 
-  function nyDateKey(dateObj = new Date()) {
-    // Get YYYY-MM-DD in America/New_York without external libs
-    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year:"numeric", month:"2-digit", day:"2-digit" });
-    return fmt.format(dateObj); // en-CA gives YYYY-MM-DD
+  const statusEl = document.getElementById("status");
+  const todayEl  = document.getElementById("today");
+  const nextEl   = document.getElementById("next");
+  const updatedEl = document.getElementById("updated");
+
+  function nyKeyFromDate(dateObj) {
+    // Returns YYYY-MM-DD in America/New_York
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(dateObj);
   }
 
   function prettyDate(yyyyMmDd) {
+    // Build a date that formats correctly in NY without time drift
     const [y,m,d] = yyyyMmDd.split("-").map(Number);
-    const dt = new Date(Date.UTC(y, m-1, d));
-    return new Intl.DateTimeFormat("en-US", { timeZone:"America/New_York", weekday:"long", month:"short", day:"numeric", year:"numeric" }).format(dt);
+    // Use noon UTC to avoid edge cases around midnight + TZ conversions
+    const dt = new Date(Date.UTC(y, m-1, d, 12, 0, 0));
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: TZ,
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric"
+    }).format(dt);
   }
 
   function cardHTML(title, dateKey, times) {
@@ -98,35 +119,139 @@
     `;
   }
 
-  const todayKey = nyDateKey();
-  const keys = schedule.map(x => x[0]);
-  const firstKey = keys[0];
-  const lastKey  = keys[keys.length-1];
-
-  const statusEl = document.getElementById("status");
-  const todayEl  = document.getElementById("today");
-  const nextEl   = document.getElementById("next");
-
-  if (todayKey < firstKey) {
-    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Ramadan fasting hasn’t started yet.</div><div class="small">First fast day: ${prettyDate(firstKey)}.</div>`;
-    todayEl.style.display = "none";
-    nextEl.innerHTML = cardHTML("First fasting day", firstKey, map.get(firstKey));
-  } else if (todayKey > lastKey) {
-    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Ramadan fasting has ended.</div><div class="small">Last fast day: ${prettyDate(lastKey)}.</div>`;
-    todayEl.innerHTML = cardHTML("Last fasting day", lastKey, map.get(lastKey));
-    nextEl.style.display = "none";
-  } else {
-    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Today is a fasting day.</div>`;
-    const t = map.get(todayKey);
-    todayEl.innerHTML = cardHTML("Today", todayKey, t);
-
-    const idx = keys.indexOf(todayKey);
-    const nextKey = keys[Math.min(idx + 1, keys.length - 1)];
-    nextEl.innerHTML = cardHTML("Next", nextKey, map.get(nextKey));
+  function addDaysNY(dateObj, days) {
+    // Add days in "wall-clock" terms by stepping in UTC and then re-keying in NY.
+    // (Good enough for daily boundaries; the key is derived in NY time.)
+    const d = new Date(dateObj.getTime());
+    d.setUTCDate(d.getUTCDate() + days);
+    return d;
   }
 
-  document.getElementById("updated").textContent =
-    "Local date: " + todayKey + " (America/New_York)";
+  let lastRenderedKey = null;
+  function render() {
+    const now = new Date();
+    const todayKey = nyKeyFromDate(now);
+
+    // Avoid unnecessary DOM churn
+    if (todayKey === lastRenderedKey) {
+      updatedEl.textContent = "Local date: " + todayKey + " (" + TZ + ")";
+      return;
+    }
+    lastRenderedKey = todayKey;
+
+    // Compute tomorrowKey from "now" + 1 day, then re-key in NY
+    const tomorrowKey = nyKeyFromDate(addDaysNY(now, 1));
+
+    if (todayKey < firstKey) {
+      statusEl.innerHTML =
+        `<div class="label">Status</div><div class="date">Ramadan fasting hasn’t started yet.</div><div class="small">First fast day: ${prettyDate(firstKey)}.</div>`;
+      todayEl.style.display = "none";
+      nextEl.style.display = "";
+      nextEl.innerHTML = cardHTML("First fasting day", firstKey, map.get(firstKey));
+    } else if (todayKey > lastKey) {
+      statusEl.innerHTML =
+        `<div class="label">Status</div><div class="date">Ramadan fasting has ended.</div><div class="small">Last fast day: ${prettyDate(lastKey)}.</div>`;
+      todayEl.style.display = "";
+      nextEl.style.display = "none";
+      todayEl.innerHTML = cardHTML("Last fasting day", lastKey, map.get(lastKey));
+    } else {
+      statusEl.innerHTML = `<div class="label">Status</div><div class="date">Today is a fasting day.</div>`;
+      todayEl.style.display = "";
+      nextEl.style.display = "";
+
+      todayEl.innerHTML = cardHTML("Today", todayKey, map.get(todayKey));
+
+      // Tomorrow card should be the *real-world* next day; if tomorrow is outside schedule, show the next meaningful message.
+      if (tomorrowKey <= lastKey) {
+        nextEl.innerHTML = cardHTML("Tomorrow", tomorrowKey, map.get(tomorrowKey));
+      } else {
+        nextEl.innerHTML =
+          `<div class="label">Tomorrow</div><div class="date">${prettyDate(tomorrowKey)}</div><div class="small">Ramadan fasting will have ended.</div>`;
+      }
+    }
+
+    updatedEl.textContent = "Local date: " + todayKey + " (" + TZ + ")";
+  }
+
+  function msUntilNextNYMidnight() {
+    // Find how many milliseconds until the next 00:00 in America/New_York.
+    // Approach: get "current date key" in NY and "tomorrow date key" in NY,
+    // then compute the moment when NY flips by incrementally scheduling a re-render.
+    //
+    // Practical + reliable: schedule for next minute until the key changes, but we can do better:
+    // We'll schedule for a little after the next NY midnight by estimating using Intl parts.
+
+    const now = new Date();
+
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: TZ,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    }).formatToParts(now).reduce((acc, p) => {
+      acc[p.type] = p.value;
+      return acc;
+    }, {});
+
+    // Build an approximate timestamp for "next midnight NY" in UTC by:
+    // 1) taking NY date parts
+    // 2) advancing date by 1 day
+    // 3) setting 00:00:03 (a few seconds after midnight to avoid edge)
+    const y = Number(parts.year);
+    const m = Number(parts.month);
+    const d = Number(parts.day);
+
+    // Create a UTC date at noon to safely add one day
+    const noonUTC = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    noonUTC.setUTCDate(noonUTC.getUTCDate() + 1);
+
+    // Now we have tomorrow's Y/M/D (in UTC), but we need "tomorrow in NY".
+    // We'll just take the NY key for tomorrow and parse it back.
+    const tomorrowKey = nyKeyFromDate(noonUTC);
+    const [ty, tm, td] = tomorrowKey.split("-").map(Number);
+
+    // We want the instant that corresponds to 00:00:03 in NY on tomorrowKey.
+    // We can approximate by using Date.UTC then correcting by the NY offset via Intl.
+    // Easier robust method: schedule checks at short intervals near the boundary:
+    // We'll compute time until next midnight by stepping minute-by-minute with a max of 26 hours.
+    const startKey = nyKeyFromDate(now);
+    let probe = new Date(now.getTime());
+    for (let i = 0; i < 26 * 60; i++) { // up to 26 hours
+      probe = new Date(probe.getTime() + 60 * 1000);
+      if (nyKeyFromDate(probe) !== startKey) {
+        // schedule a tiny bit after the flip
+        return probe.getTime() - now.getTime() + 3000;
+      }
+    }
+    // Fallback: 1 hour
+    return 60 * 60 * 1000;
+  }
+
+  function scheduleMidnightRefresh() {
+    const ms = msUntilNextNYMidnight();
+    setTimeout(() => {
+      render();
+      scheduleMidnightRefresh(); // reschedule for the next day
+    }, ms);
+  }
+
+  // Initial render
+  render();
+
+  // 1) Refresh at NY midnight (recomputes Today/Tomorrow)
+  scheduleMidnightRefresh();
+
+  // 2) Backup: re-check every minute (helps if iPhone sleeps through midnight)
+  setInterval(render, 60 * 1000);
+
+  // 3) iPhone behavior: when you re-open the “app”, update immediately
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) render();
+  });
 </script>
 </body>
 </html>
