@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Ramadan NYC" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>Ramadan 2026 NYC</title>
+  <style>
+    :root { font-family: -apple-system, system-ui, sans-serif; }
+    body { margin: 0; padding: 18px; line-height: 1.25; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    .sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+    .card { border: 1px solid #e5e5e5; border-radius: 14px; padding: 14px; margin: 12px 0; }
+    .label { font-size: 12px; color: #666; letter-spacing: .02em; text-transform: uppercase; }
+    .date { font-size: 18px; margin: 6px 0 10px; }
+    .times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .timebox { border-radius: 12px; padding: 12px; background: #f7f7f7; }
+    .timebox strong { display: block; font-size: 18px; margin-top: 4px; }
+    .note { font-size: 12px; color: #666; margin-top: 14px; }
+    .small { font-size: 12px; color: #888; }
+  </style>
+</head>
+<body>
+  <h1>Ramadan 2026 – NYC / Hoboken</h1>
+  <div class="sub">Shows Suhoor cutoff (Fajr) and Iftar (Maghrib) for Today + Next.</div>
+
+  <div id="status" class="card"></div>
+
+  <div id="today" class="card"></div>
+  <div id="next" class="card"></div>
+
+  <div class="note">
+    Times are approximate and can vary slightly by calculation method and exact location.
+    <div class="small" id="updated"></div>
+  </div>
+
+<script>
+  // Timetable (local approximations you requested)
+  // Date keys are YYYY-MM-DD in America/New_York
+  const schedule = [
+    ["2026-02-18","5:30 AM","5:41 PM"],
+    ["2026-02-19","5:29 AM","5:42 PM"],
+    ["2026-02-20","5:28 AM","5:43 PM"],
+    ["2026-02-21","5:27 AM","5:44 PM"],
+    ["2026-02-22","5:26 AM","5:45 PM"],
+    ["2026-02-23","5:24 AM","5:46 PM"],
+    ["2026-02-24","5:23 AM","5:47 PM"],
+    ["2026-02-25","5:22 AM","5:48 PM"],
+    ["2026-02-26","5:21 AM","5:49 PM"],
+    ["2026-02-27","5:19 AM","5:50 PM"],
+    ["2026-02-28","5:18 AM","5:51 PM"],
+    ["2026-03-01","5:17 AM","5:52 PM"],
+    ["2026-03-02","5:15 AM","5:53 PM"],
+    ["2026-03-03","5:14 AM","5:54 PM"],
+    ["2026-03-04","5:12 AM","5:55 PM"],
+    ["2026-03-05","5:11 AM","5:56 PM"],
+    ["2026-03-06","5:09 AM","5:57 PM"],
+    ["2026-03-07","5:08 AM","5:58 PM"],
+    ["2026-03-08","5:06 AM","6:00 PM"],
+    ["2026-03-09","6:04 AM","6:01 PM"],   // DST shift happens Mar 8, 2026
+    ["2026-03-10","6:03 AM","6:02 PM"],
+    ["2026-03-11","6:01 AM","6:03 PM"],
+    ["2026-03-12","6:00 AM","6:04 PM"],
+    ["2026-03-13","5:58 AM","6:05 PM"],
+    ["2026-03-14","5:56 AM","6:06 PM"],
+    ["2026-03-15","5:55 AM","6:07 PM"],
+    ["2026-03-16","5:53 AM","6:08 PM"],
+    ["2026-03-17","5:52 AM","6:09 PM"],
+    ["2026-03-18","5:50 AM","6:10 PM"],
+    ["2026-03-19","5:48 AM","6:11 PM"]
+  ];
+
+  const map = new Map(schedule.map(([d,f,i]) => [d,{fajr:f, iftar:i}]));
+
+  function nyDateKey(dateObj = new Date()) {
+    // Get YYYY-MM-DD in America/New_York without external libs
+    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year:"numeric", month:"2-digit", day:"2-digit" });
+    return fmt.format(dateObj); // en-CA gives YYYY-MM-DD
+  }
+
+  function prettyDate(yyyyMmDd) {
+    const [y,m,d] = yyyyMmDd.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m-1, d));
+    return new Intl.DateTimeFormat("en-US", { timeZone:"America/New_York", weekday:"long", month:"short", day:"numeric", year:"numeric" }).format(dt);
+  }
+
+  function cardHTML(title, dateKey, times) {
+    return `
+      <div class="label">${title}</div>
+      <div class="date">${prettyDate(dateKey)}</div>
+      <div class="times">
+        <div class="timebox"><div class="label">Fajr (Stop eating)</div><strong>${times.fajr}</strong></div>
+        <div class="timebox"><div class="label">Maghrib (Iftar)</div><strong>${times.iftar}</strong></div>
+      </div>
+    `;
+  }
+
+  const todayKey = nyDateKey();
+  const keys = schedule.map(x => x[0]);
+  const firstKey = keys[0];
+  const lastKey  = keys[keys.length-1];
+
+  const statusEl = document.getElementById("status");
+  const todayEl  = document.getElementById("today");
+  const nextEl   = document.getElementById("next");
+
+  if (todayKey < firstKey) {
+    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Ramadan fasting hasn’t started yet.</div><div class="small">First fast day: ${prettyDate(firstKey)}.</div>`;
+    todayEl.style.display = "none";
+    nextEl.innerHTML = cardHTML("First fasting day", firstKey, map.get(firstKey));
+  } else if (todayKey > lastKey) {
+    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Ramadan fasting has ended.</div><div class="small">Last fast day: ${prettyDate(lastKey)}.</div>`;
+    todayEl.innerHTML = cardHTML("Last fasting day", lastKey, map.get(lastKey));
+    nextEl.style.display = "none";
+  } else {
+    statusEl.innerHTML = `<div class="label">Status</div><div class="date">Today is a fasting day.</div>`;
+    const t = map.get(todayKey);
+    todayEl.innerHTML = cardHTML("Today", todayKey, t);
+
+    const idx = keys.indexOf(todayKey);
+    const nextKey = keys[Math.min(idx + 1, keys.length - 1)];
+    nextEl.innerHTML = cardHTML("Next", nextKey, map.get(nextKey));
+  }
+
+  document.getElementById("updated").textContent =
+    "Local date: " + todayKey + " (America/New_York)";
+</script>
+</body>
+</html>
