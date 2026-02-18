@@ -1,0 +1,8 @@
+{
+  "name": "Ramadan NYC 2026",
+  "short_name": "Ramadan NYC",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff"
+}
